@@ -1241,6 +1241,22 @@ export const register: Register = (on, options) => {
     return renderReply(el, framed, drawn, e.props.isFirstOfReply === true, columns, corner)
   })
 
+  on('ui.render', { component: 'CodeBlock', ...here }, async ($, e, next) => {
+    if (!e.props.isClosed) return next(e)
+    const ticks = Math.max(2, ...(e.props.source.match(/^ {0,3}`{3,}/gm) ?? []).map(run => run.trim().length))
+    const fence = '`'.repeat(ticks + 1)
+    const blocks = parseCached(`${fence}${e.props.language}\n${e.props.source}\n${fence}`)
+    if (blocks.length !== 1) return next(e)
+    const el = $.ui.resolve({ surface: e.surface, component: 'AssistantMessage' })
+    const reach = await linkReach($, probes, style)
+    const pictures = await picturesOf($, style, probes, e.surface, blocks)
+    const surfaceStyle = { ...forSurface(style, e, reach), images: await imagesOn($, probes, e.surface) }
+    const framed = replyStyleFor(surfaceStyle, e.props.source)
+    const columns = columnsOf(e.viewport, surfaceStyle) - replyRoom(framed)
+    const { Box } = el
+    return <Box flexDirection="column">{drawMarkdown($, el, framed, blocks, columns, new Map(), pictures)}</Box>
+  })
+
   on('prismantis.markdown', here, async ($, e, next) => {
     const blocks = parseCached(e.text, shared, 20)
     if (blocks.length === 0) return next(e)
