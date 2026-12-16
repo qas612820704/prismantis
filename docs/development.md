@@ -38,3 +38,23 @@ declare module 'claude-code' {
   }
 }
 ```
+
+### Marking the blocks of a reply
+
+A mod can add to each block of a reply that prismantis draws, for example a star in a gutter. Prismantis calls `$.prismantis.block({ surface, requestId, index, source })` for each block, where `source` is the block's markdown. Hook the call and answer a mark, or call `next(e)` to leave the block as it is.
+
+- Answer plain data only. A closure can't cross from one mod to another, so a `Button` in the answer is dropped.
+- Prismantis draws `gutter` and `above` as Buttons with the keys you give. Answer their presses with `on('ui.press', { plugin: 'prismantis' }, ...)`.
+- `gutter.box` and `box` take Box props, such as `backgroundColor` and `hover`. `gutter.hover` takes Button hover props. A Box inside `gutter.element` can't take a `hover` prop: the engine refuses it inside a Button.
+- To show another drawing while the pointer is on the gutter, give `gutter.swap`: `{ key, element, scope }`. Prismantis draws it over the gutter, inside a Box that shows only while the pointer is in `scope`. Give `gutter.hover` the same `scope` and `inverse: false`, so the cell under the swap does not invert. A press on the swap reaches you with `swap.key`.
+- `hidden: true` leaves the block out.
+- Hook the call with `on('*', ...)` and test `next.event === 'prismantis.block'`. A hook on `prismantis.block` by name fails to load when prismantis isn't installed.
+
+```tsx
+on('*', async ($, e, next) => {
+  if (next.event !== 'prismantis.block') return next(e)
+  const { Text } = $.ui.resolve({ surface: e.surface, component: 'AssistantMessage' })
+  return { value: { width: 2, gutter: { key: `star:${e.requestId}:${e.index}`, element: <Text>☆ </Text> } } }
+})
+on('ui.press', { plugin: 'prismantis' }, async ($, e, next) => (e.element.startsWith('star:') ? {} : next(e)))
+```

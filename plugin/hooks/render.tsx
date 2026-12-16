@@ -1,4 +1,4 @@
-import type { ElementTable, RenderElement, RenderNode, TextHoverProps } from 'claude-code'
+import type { BoxProps, ButtonProps, ElementTable, RenderElement, RenderNode, TextHoverProps } from 'claude-code'
 
 import type { Ink } from './clipboard'
 import { figureText, isFigureLang } from './figure'
@@ -1835,7 +1835,51 @@ const copyLabel = (style: Style, block: Block, art: unknown): string | undefined
   return art === undefined ? undefined : '⧉ source'
 }
 
-export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], columns: number, drawn: Drawn = new Map(), copy?: CopyButton, fold?: Fold, tip?: Tip): RenderElement[] => {
+// What another mod adds to one block of a reply through $.prismantis.block. Plain
+// data only: a closure cannot cross from one plugin to another, so prismantis
+// draws the buttons and the mod answers their presses in its own ui.press hook.
+export type BlockMark = {
+  width?: number
+  gutter?: { key: string; element: RenderElement; hover?: ButtonProps['hover']; box?: Omit<BoxProps, 'children'>; swap?: { key: string; element: RenderElement; scope: string } }
+  box?: Omit<BoxProps, 'children'>
+  hidden?: boolean
+  above?: { key: string; label: string }
+}
+
+// The mod that gave the key answers the press, in its ui.press hook.
+const markPress = () => undefined
+
+const markBlock = (el: ElementTable, b: number, element: RenderElement, mark: BlockMark | undefined): RenderElement | null => {
+  if (!mark) return element
+  if (mark.hidden) return null
+  const { Box, Button } = el
+  const gutter = mark.gutter && (
+    <Box {...mark.gutter.box}>
+      <Button key={mark.gutter.key} plain {...(mark.gutter.hover ? { hover: mark.gutter.hover } : {})} onPress={markPress}>{mark.gutter.element}</Button>
+      {mark.gutter.swap && (
+        // Over the gutter while the pointer is in the swap's scope: a sibling, as a Button refuses a Box that hides.
+        <Box position="absolute" top={0} left={0} display="none" hover={{ scope: mark.gutter.swap.scope, display: 'flex' }}>
+          <Button key={mark.gutter.swap.key} plain hover={{ scope: mark.gutter.swap.scope, inverse: false }} onPress={markPress}>{mark.gutter.swap.element}</Button>
+        </Box>
+      )}
+    </Box>
+  )
+  const row = (
+    <Box key={`m${b}`} flexDirection="row" {...mark.box}>
+      <Box width={mark.width ?? 0} flexShrink={0}>{gutter}</Box>
+      <Box flexDirection="column" flexGrow={1} minWidth={0}>{element}</Box>
+    </Box>
+  )
+  if (!mark.above) return row
+  return (
+    <Box key={`a${b}`} flexDirection="column" rowGap={1}>
+      <Button key={mark.above.key} plain dimColor label={mark.above.label} onPress={markPress} />
+      {row}
+    </Box>
+  )
+}
+
+export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], columns: number, drawn: Drawn = new Map(), copy?: CopyButton, fold?: Fold, tip?: Tip, marks?: (BlockMark | undefined)[]): RenderElement[] => {
   const { Box, Text } = el
   const t = style.theme
   const hover = style.copyButtonStyle === 'hover'
@@ -1959,18 +2003,19 @@ export const renderBlocks = (el: ElementTable, style: Style, blocks: Block[], co
     ) : copyAbove(el, style, b, element, button, { mirror, wide: rtl && (block.kind === 'list' || rtlTables[b]!), rtlTable: rtlTables[b]! })
   })
   const cut = budgetCut(copied)
+  const marked = marks ? copied.map((element, b) => markBlock(el, b, element, marks[b])) : copied
   const isFigure = (b: number) => b < cut && (blocks[b]?.kind === 'table' || drawn.get(b)?.art !== undefined)
   const out: RenderElement[] = []
   for (let b = 0; b < cut; b++) {
     if (!isFigure(b) || !isFigure(b + 1)) {
-      out.push(copied[b]!)
+      if (marked[b]) out.push(marked[b]!)
       continue
     }
     const start = b
     while (isFigure(b + 1)) b++
     out.push(
       <Box key={`row${start}`} flexDirection="row" flexWrap="wrap" columnGap={4} rowGap={1}>
-        {copied.slice(start, b + 1).map((figure, i) => <Box key={`f${start + i}`} flexShrink={style.gridFace && (blocks[start + i]?.kind === 'table' || drawn.get(start + i)?.scales) ? 1 : 0} {...(shrinksToFit(rendered[start + i]!) ? { minWidth: 0 } : {})}>{figure}</Box>)}
+        {marked.slice(start, b + 1).map((figure, i) => figure && <Box key={`f${start + i}`} flexShrink={style.gridFace && (blocks[start + i]?.kind === 'table' || drawn.get(start + i)?.scales) ? 1 : 0} {...(shrinksToFit(rendered[start + i]!) ? { minWidth: 0 } : {})}>{figure}</Box>)}
       </Box>,
     )
   }
